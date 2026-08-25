@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+outputs/
+data/labels/
+data/coco/
+data/tiles/
+data/crops/
+*.pt
+*.npz
+.ipynb_checkpoints/
