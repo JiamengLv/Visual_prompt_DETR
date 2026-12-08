@@ -1,0 +1,76 @@
+# DESI 源检测：photutils 伪标签 → DETR 检测 → DINOv2 visual prompt 检索
+
+data:
+  catalog: ../data/desi_fields.json
+  image_dir: ../data
+  pixscale_arcsec: 0.13
+
+labeling:
+  # DESI JPG：max(RGB) + Background2D 分割；不用 DAOStarFinder（拉伸 JPG 上噪声假阳极多）
+  box_size: 64
+  filter_size: 3
+  nsigma: 5.5
+  npixels: 25
+  deblend: true
+  deblend_nlevels: 32
+  deblend_contrast: 0.25
+  rms_cap_factor: 2.0      # 亮源附近局部 RMS 封顶 = median(RMS)*factor
+  box_pad: 3
+  min_box: 16
+  max_box: 220
+  min_area: 35
+  min_peak: 45
+  min_snr: 10.0
+  merge_dist: 1.0         # 质心距离 < 1.0*半框边 → 合并碎块
+  merge_iou: 0.25         # 框 IoU 超过此值也合并
+  max_eccentricity: 0.97
+  large_area_for_ecc: 200 # 更大面积源不做偏心率过滤（衍射尖刺等）
+  # source: 单类；star_galaxy: 按形态分成 star / galaxy
+  class_mode: source
+  star_max_area: 40
+  star_max_eccentricity: 0.55
+  tile:
+    enabled: true
+    size: 512
+    stride: 384
+    min_keep_frac: 0.35
+
+detr:
+  model_name: facebook/detr-resnet-50
+  num_queries: 100
+  epochs: 25
+  batch_size: 2
+  lr: 1.0e-4
+  lr_backbone: 1.0e-5
+  weight_decay: 1.0e-4
+  max_grad_norm: 0.1
+  score_threshold: 0.5
+  nms_iou: 0.5
+  val_fields: [cosmos, egs]
+  output_dir: outputs/detr
+  checkpoint: outputs/detr/best.pt
+
+dinov2:
+  model_name: facebook/dinov2-small
+  crop_size: 224
+  crop_pad_frac: 0.25
+  min_crop: 16
+  topk: 24
+  sim_threshold: 0.55   # 投影头适配后可再调；太低会噪声命中
+  index_path: outputs/index/dinov2.npz
+  meta_path: outputs/index/dinov2_meta.json
+  finetune:
+    enabled: true
+    checkpoint: outputs/dinov2_proj/projector.pt
+    output_dir: outputs/dinov2_proj
+    epochs: 80
+    batch_size: 32
+    lr: 1.0e-3
+    weight_decay: 1.0e-4
+    temperature: 0.1
+    hidden_dim: 512
+    out_dim: 128
+
+app:
+  host: 0.0.0.0
+  port: 7861

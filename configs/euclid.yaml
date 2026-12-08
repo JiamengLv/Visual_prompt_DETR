@@ -1,0 +1,83 @@
+# Euclid Q1 彩色 cutout：photutils 伪标签 → DETR（原流程，8:2 划分）
+
+data:
+  catalog: ../../desi_euclid_overlap/data/euclid_fields_1000.json
+  image_dir: ../../desi_euclid_overlap/data/euclid_cutouts
+  pixscale_arcsec: 0.1
+
+labeling:
+  box_size: 32
+  filter_size: 3
+  exclude_percentile: 20.0
+  nsigma: 5.5
+  npixels: 20
+  # 限制亮源附近局部 RMS 膨胀，避免大目标外晕被阈值裁掉
+  rms_cap_factor: 2.0
+  deblend: true
+  deblend_nlevels: 32
+  deblend_contrast: 0.25
+  box_pad: 3
+  min_box: 14
+  max_box: 220
+  min_area: 30
+  min_peak: 30
+  min_snr: 10.0
+  merge_dist: 1.0
+  merge_iou: 0.25
+  max_eccentricity: 0.97
+  large_area_for_ecc: 200
+  class_mode: source
+  star_max_area: 40
+  star_max_eccentricity: 0.55
+  save_overlays: false
+  tile:
+    # 图已是 512×512，整图即一块 tile
+    enabled: true
+    size: 512
+    stride: 512
+    min_keep_frac: 0.35
+
+detr:
+  model_name: facebook/detr-resnet-50
+  num_queries: 100
+  epochs: 25
+  batch_size: 4
+  lr: 1.0e-4
+  lr_backbone: 1.0e-5
+  weight_decay: 1.0e-4
+  max_grad_norm: 0.1
+  score_threshold: 0.5
+  nms_iou: 0.5
+  # 空 val_fields → 按 val_ratio 随机划分（8:2）
+  val_fields: []
+  val_ratio: 0.2
+  split_seed: 42
+  output_dir: outputs/detr_euclid
+  checkpoint: outputs/detr_euclid/best.pt
+
+dinov2:
+  model_name: facebook/dinov2-small
+  crop_size: 224
+  crop_pad_frac: 0.25
+  min_crop: 16
+  topk: 0          # 0 = 不限制数量，只按 sim_threshold 过滤
+  sim_threshold: 0.55
+  index_path: outputs/index_euclid/dinov2.npz
+  meta_path: outputs/index_euclid/dinov2_meta.json
+  finetune:
+    enabled: true
+    checkpoint: outputs/dinov2_proj_euclid/projector.pt
+    output_dir: outputs/dinov2_proj_euclid
+    epochs: 50
+    batch_size: 48
+    lr: 1.0e-3
+    weight_decay: 1.0e-4
+    temperature: 0.1
+    hidden_dim: 512
+    out_dim: 128
+    max_samples: 12000
+    sample_seed: 42
+
+app:
+  host: 0.0.0.0
+  port: 7861
