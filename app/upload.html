@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>上传 · 源检测与视觉检索</title>
+  <style>
+    :root {
+      --bg: #0c1118; --panel: #141b24; --panel2: #1a2330; --line: #2a3648;
+      --text: #e8eef6; --muted: #8b9bb0; --accent: #3ecf8e; --prompt: #4da3ff;
+      --hit: #5ad67d; --danger: #e35d6a;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+      font-family: "IBM Plex Sans", "Noto Sans SC", "Segoe UI", sans-serif; }
+    .layout {
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr) 6px var(--right-w, 400px);
+      height: 100%;
+    }
+    aside { background: var(--panel); overflow: auto; }
+    aside.left { border-right: 1px solid var(--line); padding: 18px 16px; }
+    aside.right {
+      border-left: 0; padding: 10px; display: flex; flex-direction: column;
+      min-height: 0; overflow: hidden; width: 100%; min-width: 0;
+    }
+    .resizer { cursor: col-resize; background: var(--line); position: relative; z-index: 5; }
+    .resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: -3px; right: -3px; }
+    .resizer:hover, .resizer.active { background: var(--accent); }
+    h1 { font-size: 16px; margin: 0 0 12px; font-weight: 650; }
+    h2 { font-size: 13px; margin: 0; font-weight: 600; }
+    .nav { display: flex; gap: 14px; margin-bottom: 16px; }
+    .nav a { color: var(--muted); font-size: 12px; text-decoration: none; }
+    .nav a:hover, .nav a.active { color: var(--accent); }
+    .sub { color: var(--muted); font-size: 12px; line-height: 1.45; margin: 0 0 14px; }
+    .sec { margin: 14px 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+    .row { margin: 8px 0; }
+    label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 5px; }
+    input[type=range] { width: 100%; }
+    .drop {
+      border: 1px dashed var(--line); border-radius: 8px; padding: 18px 12px; text-align: center;
+      color: var(--muted); font-size: 12px; line-height: 1.5; background: var(--panel2); cursor: pointer;
+    }
+    .drop.drag { border-color: var(--accent); color: var(--text); background: rgba(62,207,142,.08); }
+    .drop b { color: var(--text); display: block; margin-bottom: 4px; }
+    .btns { display: grid; gap: 8px; margin-top: 10px; }
+    button {
+      width: 100%; border: 0; border-radius: 6px; padding: 10px 12px;
+      background: var(--accent); color: #062015; font-weight: 650; cursor: pointer; font-size: 13px;
+    }
+    button.secondary { background: var(--panel2); color: var(--text); border: 1px solid var(--line); }
+    button.ghost { background: transparent; color: var(--muted); border: 1px dashed var(--line); }
+    button:disabled { opacity: .45; cursor: wait; }
+    .status {
+      margin-top: 12px; padding: 10px; border-radius: 6px; background: var(--panel2);
+      border: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.45; min-height: 42px;
+    }
+    .status.ok { color: var(--accent); border-color: #2a5a44; }
+    .status.err { color: var(--danger); border-color: #5a2a32; }
+    .toggle { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; margin-top: 8px; }
+    .toggle input { width: auto; }
+    main { overflow: auto; display: flex; flex-direction: column; padding: 14px 16px 18px; gap: 12px; }
+    .toolbar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 13px; }
+    .toolbar b { color: var(--text); }
+    .stage-wrap {
+      display: flex; justify-content: center; align-items: flex-start;
+      background: #05070b; border: 1px solid var(--line); border-radius: 8px; padding: 10px; min-height: 360px;
+    }
+    canvas { max-width: 100%; max-height: calc(100vh - 220px); cursor: crosshair; background: #000; }
+    .empty-stage { color: var(--muted); font-size: 13px; padding: 80px 20px; text-align: center; line-height: 1.6; }
+    .crops-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 8px; flex: 0 0 auto; gap: 8px; }
+    .crops-head span { color: var(--muted); font-size: 12px; }
+    .crops {
+      display: grid !important;
+      grid-template-columns: repeat(var(--crop-cols, 2), minmax(0, 1fr)) !important;
+      grid-auto-rows: max-content;
+      gap: 8px;
+      overflow-x: hidden;
+      overflow-y: auto;
+      flex: 1 1 auto;
+      min-height: 0;
+      width: 100%;
+      align-content: start;
+      --thumb-h: 96px;
+    }
+    .crop-card {
+      display: flex; flex-direction: column;
+      background: var(--panel2); border: 1px solid var(--line);
+      border-radius: 6px; overflow: hidden; cursor: pointer;
+      min-width: 0; max-width: 100%;
+      height: auto;
+    }
+    .crop-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .crop-card .thumb {
+      width: 100%;
+      height: var(--thumb-h);
+      max-height: var(--thumb-h);
+      background: #0b0f14;
+      display: block;
+      object-fit: contain;
+      image-rendering: auto;
+      flex: 0 0 var(--thumb-h);
+    }
+    .crop-card .cap {
+      font-size: 10px; color: var(--muted); line-height: 1.3;
+      padding: 5px 6px; flex: 0 0 auto;
+    }
+    .crop-card .cap b {
+      color: var(--text); display: block; font-size: 11px; margin-bottom: 1px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .crop-card .sim { color: var(--accent); font-weight: 650; }
+    .empty { color: var(--muted); font-size: 12px; padding: 18px 8px; text-align: center; line-height: 1.5; grid-column: 1 / -1; }
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; height: auto; min-height: 100%; }
+      .resizer { display: none; }
+      aside.right { max-height: 45vh; border-top: 1px solid var(--line); }
+    }
+  </style>
+</head>
+<body>
+<div class="layout">
+  <aside class="left">
+    <nav class="nav">
+      <a href="/">总览</a>
+      <a href="/search">检索</a>
+      <a class="active" href="/upload">上传</a>
+      <a href="/annotate">标注</a>
+    </nav>
+    <h1>上传查询</h1>
+
+    <div class="sec">图像</div>
+    <div class="row">
+      <div class="drop" id="drop">
+        <b>点击或拖入图像</b>
+        JPG / PNG / WEBP
+        <input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden />
+      </div>
+    </div>
+    <div class="row" id="fileMeta" style="color:var(--muted);font-size:12px;display:none"></div>
+
+    <div class="sec">检索</div>
+    <div class="row">
+      <label>相似度阈值 <b id="thrv" style="color:var(--text)">0.55</b></label>
+      <input id="thr" type="range" min="0.20" max="0.90" step="0.01" value="0.55" />
+    </div>
+    <label class="toggle"><input id="wholeImage" type="checkbox" /> 使用整图作为查询</label>
+    <div class="btns">
+      <button id="search">检索</button>
+      <button id="clear" class="ghost">清除</button>
+    </div>
+
+    <div id="status" class="status">请上传图像。</div>
+    <div class="row" style="margin-top:10px;color:var(--muted);font-size:12px">
+      索引 <b id="nIndex" style="color:var(--text)">—</b> · 命中 <b id="nHits" style="color:var(--text)">—</b>
+    </div>
+  </aside>
+
+  <main>
+    <div class="toolbar">
+      <div>查询：<b id="promptHint">未上传</b></div>
+      <div id="viewNote"></div>
+    </div>
+    <div class="stage-wrap">
+      <canvas id="cv" style="display:none"></canvas>
+      <div class="empty-stage" id="placeholder">上传后在此预览，可拖拽定义查询框。</div>
+    </div>
+  </main>
+
+  <div class="resizer" id="rightResizer" title="拖动调整右侧宽度"></div>
+  <aside class="right" id="rightPanel">
+    <div class="crops-head">
+      <h2>相似源</h2>
+      <span id="cropCount">0 · 2列</span>
+    </div>
+    <div class="crops" id="crops">
+      <div class="empty">检索结果将显示在此。</div>
+    </div>
+  </aside>
+</div>
+<script>
+let img = new Image();
+let hasImage = false;
+let promptBox = null, drag = null, moved = false;
+let hits = [];
+const cv = document.getElementById("cv");
+const ctx = cv.getContext("2d");
+const thr = document.getElementById("thr");
+const wholeImage = document.getElementById("wholeImage");
+const layoutEl = document.querySelector(".layout");
+const rightPanel = document.getElementById("rightPanel");
+const cropsEl = document.getElementById("crops");
+const MIN_RIGHT = 220, COL_MIN_W = 118;
+
+function setStatus(t, kind="") {
+  const el = document.getElementById("status");
+  el.textContent = t;
+  el.className = "status" + (kind ? " " + kind : "");
+}
+function syncThr() { document.getElementById("thrv").textContent = Number(thr.value).toFixed(2); }
+thr.oninput = syncThr;
+syncThr();
+
+function maxRight() { return Math.min(1100, Math.floor(window.innerWidth * 0.72)); }
+function setRightWidth(px) {
+  const w = Math.max(MIN_RIGHT, Math.min(maxRight(), Math.round(px)));
+  layoutEl.style.setProperty("--right-w", w + "px");
+  try { localStorage.setItem("new_detr_upload_right_w", String(w)); } catch (_) {}
+  updateCropColumns();
+}
+function updateCropColumns() {
+  const pad = 20;
+  const avail = Math.max(80, rightPanel.clientWidth - pad);
+  const cols = Math.max(1, Math.min(8, Math.floor(avail / COL_MIN_W)));
+  cropsEl.style.setProperty("--crop-cols", String(cols));
+  const colW = avail / cols;
+  const thumbH = Math.max(72, Math.min(150, Math.round(colW * 0.88)));
+  cropsEl.style.setProperty("--thumb-h", thumbH + "px");
+  document.getElementById("cropCount").textContent = `${hits.length} · ${cols}列`;
+}
+(function initRightResize() {
+  const saved = Number(localStorage.getItem("new_detr_upload_right_w") || 400);
+  setRightWidth(saved || 400);
+  const handle = document.getElementById("rightResizer");
+  let startX = 0, startW = 0;
+  handle.onmousedown = (ev) => {
+    ev.preventDefault();
+    handle.classList.add("active");
+    startX = ev.clientX;
+    startW = rightPanel.getBoundingClientRect().width;
+    const onMove = (e) => setRightWidth(startW + (startX - e.clientX));
+    const onUp = () => {
+      handle.classList.remove("active");
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+  window.addEventListener("resize", () => {
+    const cur = Number(getComputedStyle(layoutEl).getPropertyValue("--right-w").replace("px","")) || 400;
+    setRightWidth(cur);
+  });
+})();
+
+async function loadStatus() {
+  try {
+    const s = await (await fetch("/api/status")).json();
+    document.getElementById("nIndex").textContent = s.index_exists ? "已就绪" : "缺失";
+    if (s.index_exists === false) setStatus("特征索引未就绪。", "err");
+    const savedThr = localStorage.getItem("new_detr_sim_thr");
+    if (savedThr != null) { thr.value = savedThr; syncThr(); }
+  } catch (_) {}
+}
+thr.onchange = () => { try { localStorage.setItem("new_detr_sim_thr", thr.value); } catch (_) {} };
+
+function showImage(file) {
+  const url = URL.createObjectURL(file);
+  img.onload = () => {
+    hasImage = true;
+    promptBox = null;
+    cv.width = img.naturalWidth;
+    cv.height = img.naturalHeight;
+    cv.style.display = "block";
+    document.getElementById("placeholder").style.display = "none";
+    document.getElementById("fileMeta").style.display = "block";
+    document.getElementById("fileMeta").textContent =
+      `${file.name} · ${img.naturalWidth}×${img.naturalHeight}`;
+    document.getElementById("promptHint").textContent = file.name;
+    draw();
+    setStatus("图片已加载。勾选整图或拖拽画框，然后点「开始检索」。", "ok");
+    URL.revokeObjectURL(url);
+  };
+  img.onerror = () => {
+    setStatus("无法读取图片，请换 JPG/PNG/WEBP。", "err");
+    URL.revokeObjectURL(url);
+  };
+  img.src = url;
+}
+
+const drop = document.getElementById("drop");
+const fileInput = document.getElementById("file");
+drop.onclick = () => fileInput.click();
+fileInput.onchange = () => { if (fileInput.files[0]) showImage(fileInput.files[0]); };
+drop.ondragover = (ev) => { ev.preventDefault(); drop.classList.add("drag"); };
+drop.ondragleave = () => drop.classList.remove("drag");
+drop.ondrop = (ev) => {
+  ev.preventDefault(); drop.classList.remove("drag");
+  const f = ev.dataTransfer.files && ev.dataTransfer.files[0];
+  if (f) showImage(f);
+};
+
+function canvasPos(ev) {
+  const r = cv.getBoundingClientRect();
+  const sx = cv.width / r.width, sy = cv.height / r.height;
+  return [(ev.clientX - r.left) * sx, (ev.clientY - r.top) * sy];
+}
+cv.onmousedown = ev => {
+  if (!hasImage || wholeImage.checked) return;
+  const [x,y] = canvasPos(ev);
+  drag = {x,y}; moved = false; promptBox = [x,y,x,y];
+};
+cv.onmousemove = ev => {
+  if (!drag) return;
+  const [x,y] = canvasPos(ev);
+  if (Math.hypot(x-drag.x, y-drag.y) > 3) moved = true;
+  promptBox = [Math.min(drag.x,x), Math.min(drag.y,y), Math.max(drag.x,x), Math.max(drag.y,y)];
+  draw();
+};
+window.onmouseup = () => {
+  if (drag && promptBox && moved) {
+    const [x0,y0,x1,y1] = promptBox;
+    if ((x1-x0) < 4 || (y1-y0) < 4) promptBox = null;
+    draw();
+  }
+  drag = null;
+};
+wholeImage.onchange = () => { if (wholeImage.checked) promptBox = null; draw(); };
+
+function draw() {
+  if (!hasImage) return;
+  ctx.drawImage(img, 0, 0);
+  if (promptBox && !wholeImage.checked) {
+    const [x0,y0,x1,y1] = promptBox;
+    ctx.strokeStyle = "#4da3ff";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x0,y0,x1-x0,y1-y0);
+    ctx.font = "11px sans-serif";
+    ctx.fillStyle = "rgba(0,0,0,.55)";
+    ctx.fillRect(x0, Math.max(0,y0-14), 52, 14);
+    ctx.fillStyle = "#4da3ff";
+    ctx.fillText("查询", x0+3, Math.max(12,y0-3));
+  } else if (wholeImage.checked) {
+    ctx.strokeStyle = "#4da3ff";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1,1,cv.width-2,cv.height-2);
+  }
+}
+
+function renderCrops(list) {
+  hits = list || [];
+  document.getElementById("nHits").textContent = hits.length ? String(hits.length) : "—";
+  updateCropColumns();
+  if (!hits.length) {
+    cropsEl.innerHTML = `<div class="empty">无命中，可降低相似度阈值。</div>`;
+    return;
+  }
+  cropsEl.innerHTML = hits.map((d,i) => {
+    const src = "/api/crop/" + encodeURIComponent(d.crop) + "?v=raw1";
+    return `<div class="crop-card" data-i="${i}" title="${d.field_id}">
+      <img class="thumb" src="${src}" alt="${d.field_id}" loading="lazy" />
+      <div class="cap"><b>${d.field_id}</b><span class="sim">sim ${(d.similarity||0).toFixed(3)}</span><br/>
+      ${d.note ? d.note + "<br/>" : ""}${d.ra!=null ? `RA ${Number(d.ra).toFixed(3)} Dec ${Number(d.dec).toFixed(3)}` : ""}</div>
+    </div>`;
+  }).join("");
+  [...cropsEl.querySelectorAll(".crop-card")].forEach(el => el.onclick = () => {
+    const d = hits[Number(el.dataset.i)];
+    window.open("/api/preview?file=" + encodeURIComponent(d.file), "_blank");
+  });
+  updateCropColumns();
+}
+
+document.getElementById("search").onclick = async () => {
+  if (!hasImage || !fileInput.files[0]) {
+    setStatus("请先上传图像。", "err"); return;
+  }
+  if (!wholeImage.checked) {
+    if (!promptBox) { setStatus("请画查询框，或勾选使用整图。", "err"); return; }
+    const [x0,y0,x1,y1] = promptBox;
+    if ((x1-x0)<4 || (y1-y0)<4) { setStatus("查询框过小。", "err"); return; }
+  }
+  setStatus("DINOv2 检索中…");
+  document.getElementById("search").disabled = true;
+  try {
+    const fd = new FormData();
+    fd.append("image", fileInput.files[0]);
+    fd.append("threshold", thr.value);
+    fd.append("whole_image", wholeImage.checked ? "1" : "0");
+    if (promptBox && !wholeImage.checked) {
+      fd.append("box", JSON.stringify(promptBox.map(v => Math.round(v))));
+    }
+    const rsp = await fetch("/api/upload/search", { method: "POST", body: fd });
+    const data = await rsp.json();
+    if (!rsp.ok) throw new Error(data.error || "search failed");
+    renderCrops(data.hits || []);
+    setStatus(`完成：${(data.hits||[]).length} 个相似源，覆盖 ${(data.fields||[]).length} 个天区。`, "ok");
+  } catch (err) {
+    setStatus("失败: " + err.message, "err");
+  } finally {
+    document.getElementById("search").disabled = false;
+  }
+};
+
+document.getElementById("clear").onclick = () => {
+  hasImage = false; promptBox = null; hits = [];
+  fileInput.value = "";
+  cv.style.display = "none";
+  document.getElementById("placeholder").style.display = "block";
+  document.getElementById("fileMeta").style.display = "none";
+  document.getElementById("promptHint").textContent = "未上传";
+  renderCrops([]);
+  setStatus("已清除。");
+};
+
+loadStatus();
+</script>
+</body>
+</html>

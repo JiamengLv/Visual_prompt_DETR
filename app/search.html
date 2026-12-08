@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>检索 · 源检测与视觉检索</title>
+  <style>
+    :root {
+      --bg: #0c1118;
+      --panel: #141b24;
+      --panel2: #1a2330;
+      --line: #2a3648;
+      --text: #e8eef6;
+      --muted: #8b9bb0;
+      --accent: #3ecf8e;
+      --prompt: #4da3ff;
+      --detect: #e89a3c;
+      --hit: #5ad67d;
+      --danger: #e35d6a;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+      font-family: "IBM Plex Sans", "Noto Sans SC", "Segoe UI", sans-serif; }
+    .layout {
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr) 6px var(--right-w, 400px);
+      height: 100%;
+    }
+    aside { background: var(--panel); overflow: auto; }
+    aside.left { border-right: 1px solid var(--line); padding: 18px 16px; }
+    aside.right {
+      border-left: 0; padding: 10px;
+      display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+      width: 100%; min-width: 0;
+    }
+    .resizer {
+      cursor: col-resize;
+      background: var(--line);
+      position: relative;
+      z-index: 5;
+      transition: background .12s;
+    }
+    .resizer::after {
+      content: "";
+      position: absolute; top: 0; bottom: 0; left: -3px; right: -3px;
+    }
+    .resizer:hover, .resizer.active { background: var(--accent); }
+    h1 { font-size: 16px; margin: 0 0 12px; font-weight: 650; letter-spacing: .01em; }
+    h2 { font-size: 13px; margin: 0; color: var(--text); font-weight: 600; }
+    .nav { display: flex; gap: 14px; margin-bottom: 16px; }
+    .nav a { color: var(--muted); font-size: 12px; text-decoration: none; }
+    .nav a:hover, .nav a.active { color: var(--accent); }
+    .sub { color: var(--muted); font-size: 12px; line-height: 1.45; margin: 0 0 14px; }
+    .sec { margin: 14px 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+    .row { margin: 8px 0; }
+    label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 5px; }
+    select, input[type=text], input[type=range] { width: 100%; }
+    select, input[type=text] {
+      border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px;
+      background: var(--panel2); color: var(--text); font-size: 13px;
+    }
+    input[type=text]::placeholder { color: #5c6b7e; }
+    .btns { display: grid; gap: 8px; margin-top: 10px; }
+    button {
+      width: 100%; border: 0; border-radius: 6px; padding: 10px 12px;
+      background: var(--accent); color: #062015; font-weight: 650; cursor: pointer; font-size: 13px;
+    }
+    button.secondary { background: var(--panel2); color: var(--text); border: 1px solid var(--line); }
+    button.ghost { background: transparent; color: var(--muted); border: 1px dashed var(--line); }
+    button:disabled { opacity: .45; cursor: wait; }
+    button:hover:not(:disabled) { filter: brightness(1.06); }
+    .status {
+      margin-top: 12px; padding: 10px; border-radius: 6px; background: var(--panel2);
+      border: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.45; min-height: 42px;
+    }
+    .status.ok { color: var(--accent); border-color: #2a5a44; }
+    .status.err { color: var(--danger); border-color: #5a2a32; }
+    .meta { margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .meta .cell { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+    .meta .k { color: var(--muted); font-size: 11px; }
+    .meta .v { color: var(--text); font-size: 15px; font-weight: 650; margin-top: 2px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; font-size: 11px; color: var(--muted); }
+    .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+    .toggle { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; margin-top: 8px; }
+    .toggle input { width: auto; }
+    main { overflow: auto; display: flex; flex-direction: column; padding: 14px 16px 18px; gap: 12px; background:
+      radial-gradient(1200px 500px at 50% -10%, #162033 0%, transparent 60%), var(--bg); }
+    .toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+    .toolbar .title { font-size: 13px; color: var(--muted); }
+    .toolbar .title b { color: var(--text); }
+    .stage-wrap {
+      display: flex; justify-content: center; align-items: flex-start;
+      background: #05070b; border: 1px solid var(--line); border-radius: 8px; padding: 10px;
+      min-height: 360px;
+    }
+    canvas { max-width: 100%; max-height: calc(100vh - 220px); cursor: crosshair; background: #000; image-rendering: auto; }
+    .hit-strip { display: none; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+    .hit-strip.show { display: flex; }
+    .hit-chip {
+      flex: 0 0 auto; width: 108px; background: var(--panel); border: 1px solid var(--line);
+      border-radius: 6px; overflow: hidden; cursor: pointer;
+    }
+    .hit-chip.active { border-color: var(--accent); }
+    .hit-chip img { width: 100%; height: 108px; object-fit: cover; display: block; background: #000; }
+    .hit-chip .cap { padding: 5px 6px; font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hit-chip .cap b { color: var(--text); }
+    .crops-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 8px; flex: 0 0 auto; gap: 8px; }
+    .crops-head span { color: var(--muted); font-size: 12px; }
+    .crops {
+      display: grid !important;
+      grid-template-columns: repeat(var(--crop-cols, 2), minmax(0, 1fr)) !important;
+      grid-auto-rows: max-content;
+      gap: 8px;
+      overflow-x: hidden;
+      overflow-y: auto;
+      flex: 1 1 auto;
+      min-height: 0;
+      width: 100%;
+      align-content: start;
+      --thumb-h: 96px;
+    }
+    .crop-card {
+      display: flex; flex-direction: column;
+      background: var(--panel2); border: 1px solid var(--line);
+      border-radius: 6px; overflow: hidden; cursor: pointer;
+      min-width: 0; max-width: 100%;
+      height: auto;
+    }
+    .crop-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .crop-card .thumb {
+      width: 100%;
+      height: var(--thumb-h);
+      max-height: var(--thumb-h);
+      background: #0b0f14;
+      display: block;
+      object-fit: contain;
+      image-rendering: auto;
+      flex: 0 0 var(--thumb-h);
+    }
+    .crop-card .cap {
+      font-size: 10px; color: var(--muted); line-height: 1.3;
+      padding: 5px 6px; flex: 0 0 auto;
+    }
+    .crop-card .cap b {
+      color: var(--text); display: block; font-size: 11px; margin-bottom: 1px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .crop-card .sim { color: var(--accent); font-weight: 650; }
+    .empty {
+      color: var(--muted); font-size: 12px; padding: 18px 8px; text-align: center; line-height: 1.5;
+      grid-column: 1 / -1;
+    }
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; height: auto; min-height: 100%; }
+      .resizer { display: none; }
+      aside.right { max-height: 45vh; overflow: auto; border-top: 1px solid var(--line); }
+      canvas { max-height: 55vh; }
+    }
+  </style>
+</head>
+<body>
+<div class="layout">
+  <aside class="left">
+    <nav class="nav">
+      <a href="/">总览</a>
+      <a class="active" href="/search">检索</a>
+      <a href="/upload">上传</a>
+      <a href="/annotate">标注</a>
+    </nav>
+    <h1>跨天区检索</h1>
+
+    <div class="sec">天区</div>
+    <div class="row">
+      <input id="q" type="text" placeholder="搜索天区 ID" />
+    </div>
+    <div class="row">
+      <select id="field" size="8"></select>
+    </div>
+
+    <div class="sec">检索</div>
+    <div class="row">
+      <label>相似度阈值 <b id="thrv" style="color:var(--text)">0.55</b></label>
+      <input id="thr" type="range" min="0.20" max="0.90" step="0.01" value="0.55" />
+    </div>
+
+    <div class="sec">检测</div>
+    <div class="row">
+      <label>分数阈值 <b id="scoreThrv" style="color:var(--text)">0.50</b></label>
+      <input id="scoreThr" type="range" min="0.05" max="0.95" step="0.01" value="0.50" />
+    </div>
+    <div class="row">
+      <label>NMS IoU <b id="nmsIouv" style="color:var(--text)">0.50</b></label>
+      <input id="nmsIou" type="range" min="0.10" max="0.90" step="0.01" value="0.50" />
+    </div>
+    <div class="btns">
+      <button id="search">检索</button>
+      <button id="labels" class="secondary">显示伪标签</button>
+      <button id="detr" class="secondary">DETR 检测</button>
+      <button id="clear" class="ghost">清除</button>
+    </div>
+    <label class="toggle"><input id="showScores" type="checkbox" checked /> 显示分数</label>
+    <label class="toggle"><input id="clickPick" type="checkbox" checked /> 单击检测框作为查询</label>
+
+    <div id="status" class="status">在图上拖拽画框，或先检测再点选目标。</div>
+    <div class="meta" id="info">
+      <div class="cell"><div class="k">命中</div><div class="v" id="nHits">—</div></div>
+      <div class="cell"><div class="k">索引规模</div><div class="v" id="nIndex">—</div></div>
+      <div class="cell"><div class="k">叠加框</div><div class="v" id="nOverlay">0</div></div>
+      <div class="cell"><div class="k">天区</div><div class="v" id="nFields">—</div></div>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--prompt)"></i>查询框</span>
+      <span><i style="background:var(--detect)"></i>检测</span>
+      <span><i style="background:var(--hit)"></i>命中</span>
+    </div>
+  </aside>
+
+  <main>
+    <div class="toolbar">
+      <div class="title"><b id="viewName">—</b> <span id="viewNote"></span></div>
+      <div class="title" id="promptHint">未设置查询框</div>
+    </div>
+    <div class="stage-wrap"><canvas id="cv"></canvas></div>
+    <div>
+      <div class="sec" style="margin:0 0 6px">命中天区</div>
+      <div class="hit-strip" id="gallery"></div>
+    </div>
+  </main>
+
+  <div class="resizer" id="rightResizer" title="拖动调整右侧宽度"></div>
+  <aside class="right" id="rightPanel">
+    <div class="crops-head">
+      <h2>相似源</h2>
+      <span id="cropCount">0 · 2列</span>
+    </div>
+    <div class="crops" id="crops"><div class="empty">检索结果将显示在此。点击跳转对应天区。</div></div>
+  </aside>
+</div>
+<script>
+let allFields = [];
+let img = new Image();
+let promptBox = null, drag = null, moved = false;
+let overlay = [], hits = [], hitFields = [];
+let promptFile = "", viewFile = "", activeCrop = -1;
+const cv = document.getElementById("cv");
+const ctx = cv.getContext("2d");
+const thr = document.getElementById("thr");
+const scoreThr = document.getElementById("scoreThr");
+const nmsIou = document.getElementById("nmsIou");
+const showScores = document.getElementById("showScores");
+const clickPick = document.getElementById("clickPick");
+const layoutEl = document.querySelector(".layout");
+const rightPanel = document.getElementById("rightPanel");
+const cropsEl = document.getElementById("crops");
+const MIN_RIGHT = 220;
+const COL_MIN_W = 118;  // 每列最小宽度，决定并排几列
+
+function maxRight() {
+  return Math.min(1100, Math.floor(window.innerWidth * 0.72));
+}
+function setRightWidth(px) {
+  const w = Math.max(MIN_RIGHT, Math.min(maxRight(), Math.round(px)));
+  layoutEl.style.setProperty("--right-w", w + "px");
+  try { localStorage.setItem("new_detr_right_w", String(w)); } catch (_) {}
+  updateCropColumns();
+}
+function updateCropColumns() {
+  const pad = 20;
+  const avail = Math.max(80, rightPanel.clientWidth - pad);
+  const cols = Math.max(1, Math.min(8, Math.floor(avail / COL_MIN_W)));
+  cropsEl.style.setProperty("--crop-cols", String(cols));
+  const colW = avail / cols;
+  const thumbH = Math.max(72, Math.min(150, Math.round(colW * 0.88)));
+  cropsEl.style.setProperty("--thumb-h", thumbH + "px");
+  const n = hits.length;
+  const countEl = document.getElementById("cropCount");
+  if (countEl) countEl.textContent = `${n} · ${cols}列`;
+}
+(function initRightResize() {
+  const saved = Number(localStorage.getItem("new_detr_right_w") || 400);
+  setRightWidth(saved || 400);
+  const handle = document.getElementById("rightResizer");
+  let startX = 0, startW = 0;
+  handle.onmousedown = (ev) => {
+    ev.preventDefault();
+    handle.classList.add("active");
+    startX = ev.clientX;
+    startW = rightPanel.getBoundingClientRect().width;
+    const onMove = (e) => {
+      // 向左拖 → 加宽；向右拖 → 变窄
+      setRightWidth(startW + (startX - e.clientX));
+    };
+    const onUp = () => {
+      handle.classList.remove("active");
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+  window.addEventListener("resize", () => {
+    const cur = Number(getComputedStyle(layoutEl).getPropertyValue("--right-w").replace("px","")) || 400;
+    setRightWidth(cur);
+  });
+})();
+
+function setStatus(t, kind="") {
+  const el = document.getElementById("status");
+  el.textContent = t;
+  el.className = "status" + (kind ? " " + kind : "");
+}
+function syncRangeLabel(input, labelId, digits=2) {
+  document.getElementById(labelId).textContent = Number(input.value).toFixed(digits);
+}
+function persistDetrParams() {
+  try {
+    localStorage.setItem("new_detr_score_thr", scoreThr.value);
+    localStorage.setItem("new_detr_nms_iou", nmsIou.value);
+  } catch (_) {}
+}
+thr.oninput = () => syncRangeLabel(thr, "thrv");
+scoreThr.oninput = () => { syncRangeLabel(scoreThr, "scoreThrv"); persistDetrParams(); };
+nmsIou.oninput = () => { syncRangeLabel(nmsIou, "nmsIouv"); persistDetrParams(); };
+showScores.onchange = () => draw();
+(function initDetrSliders() {
+  const savedScore = localStorage.getItem("new_detr_score_thr");
+  const savedNms = localStorage.getItem("new_detr_nms_iou");
+  if (savedScore != null) scoreThr.value = savedScore;
+  if (savedNms != null) nmsIou.value = savedNms;
+  syncRangeLabel(scoreThr, "scoreThrv");
+  syncRangeLabel(nmsIou, "nmsIouv");
+  fetch("/api/status").then(r => r.json()).then(s => {
+    if (savedScore == null && s.score_threshold != null) {
+      scoreThr.value = Number(s.score_threshold).toFixed(2);
+      syncRangeLabel(scoreThr, "scoreThrv");
+    }
+    if (savedNms == null && s.nms_iou != null) {
+      nmsIou.value = Number(s.nms_iou).toFixed(2);
+      syncRangeLabel(nmsIou, "nmsIouv");
+    }
+  }).catch(() => {});
+})();
+
+function fieldLabel(f) {
+  const note = f.note || f.field || "";
+  return note ? `${f.id} · ${note}` : f.id;
+}
+function findField(file) {
+  return allFields.find(f => f.file === file || f.id === file);
+}
+function refreshFieldSelect(filter="") {
+  const q = filter.trim().toLowerCase();
+  const sel = document.getElementById("field");
+  const cur = sel.value;
+  const list = !q ? allFields : allFields.filter(f =>
+    (f.id||"").toLowerCase().includes(q) ||
+    (f.note||"").toLowerCase().includes(q) ||
+    (f.file||"").toLowerCase().includes(q)
+  );
+  sel.innerHTML = list.map(f => `<option value="${f.file}">${fieldLabel(f)}</option>`).join("");
+  if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
+  else if (list.length) sel.value = list[0].file;
+}
+async function loadFields() {
+  const rsp = await fetch("/api/fields");
+  const data = await rsp.json();
+  allFields = data.fields || [];
+  document.getElementById("nFields").textContent = String(allFields.length);
+  refreshFieldSelect();
+  if (data.current_file) document.getElementById("field").value = data.current_file;
+}
+function updateViewChrome() {
+  const f = findField(viewFile);
+  document.getElementById("viewName").textContent = f ? f.id : viewFile;
+  document.getElementById("viewNote").textContent = f && (f.note || f.field) ? `· ${f.note || f.field}` : "";
+  if (promptBox && promptFile) {
+    const pf = findField(promptFile);
+    document.getElementById("promptHint").textContent =
+      `查询 ${pf ? pf.id : promptFile}  [${promptBox.map(v=>v.toFixed(0)).join(", ")}]`;
+  } else {
+    document.getElementById("promptHint").textContent = "未设置查询框";
+  }
+  document.getElementById("nOverlay").textContent = String(overlay.length);
+}
+async function selectField(file, {keepHits=false, asPromptHome=true} = {}) {
+  await fetch("/api/select", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({file})});
+  viewFile = file;
+  if (asPromptHome) promptFile = file;
+  if (!keepHits) { overlay = []; hits = []; hitFields = []; activeCrop = -1; renderCrops([]); renderGallery([]); }
+  document.getElementById("field").value = file;
+  await loadImage("/api/image?file=" + encodeURIComponent(file));
+  updateViewChrome();
+}
+async function loadImage(url) {
+  await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url + (url.includes("?")?"&":"?") + "t=" + Date.now(); });
+  cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+  draw();
+}
+function canvasPos(ev) {
+  const r = cv.getBoundingClientRect();
+  const sx = cv.width / r.width, sy = cv.height / r.height;
+  return [(ev.clientX - r.left) * sx, (ev.clientY - r.top) * sy];
+}
+function hitTestOverlay(x, y) {
+  // 后画的在上层：从后往前找最小框
+  let best = null, bestArea = Infinity;
+  for (const d of overlay) {
+    const [x0,y0,x1,y1] = d.bbox;
+    if (x >= x0 && x <= x1 && y >= y0 && y <= y1) {
+      const a = (x1-x0)*(y1-y0);
+      if (a < bestArea) { bestArea = a; best = d; }
+    }
+  }
+  return best;
+}
+cv.onmousedown = ev => {
+  const [x,y] = canvasPos(ev);
+  if (clickPick.checked && !ev.shiftKey) {
+    const d = hitTestOverlay(x, y);
+    if (d) {
+      promptBox = d.bbox.slice();
+      promptFile = viewFile;
+      drag = null; moved = false;
+      updateViewChrome(); draw();
+      setStatus("已将选中目标设为查询。", "ok");
+      return;
+    }
+  }
+  drag = {x,y}; moved = false; promptBox = [x,y,x,y]; promptFile = viewFile;
+};
+cv.onmousemove = ev => {
+  if (!drag) return;
+  const [x,y] = canvasPos(ev);
+  if (Math.hypot(x-drag.x, y-drag.y) > 3) moved = true;
+  promptBox = [Math.min(drag.x,x), Math.min(drag.y,y), Math.max(drag.x,x), Math.max(drag.y,y)];
+  draw(); updateViewChrome();
+};
+window.onmouseup = () => {
+  if (drag && promptBox) {
+    const [x0,y0,x1,y1] = promptBox;
+    if (!moved || (x1-x0)<4 || (y1-y0)<4) {
+      // 误点小框：若点中检测框则用检测框，否则丢掉
+      const d = hitTestOverlay(drag.x, drag.y);
+      if (d && clickPick.checked) { promptBox = d.bbox.slice(); setStatus("已将选中目标设为查询。", "ok"); }
+      else if (!moved) { promptBox = null; }
+    }
+    updateViewChrome(); draw();
+  }
+  drag = null;
+};
+function strokeLabel(text, x, y, color) {
+  if (!showScores.checked) return;
+  ctx.font = "11px IBM Plex Sans, sans-serif";
+  const w = ctx.measureText(text).width + 6;
+  const yy = Math.max(12, y - 3);
+  ctx.fillStyle = "rgba(0,0,0,.55)";
+  ctx.fillRect(x, yy - 11, w, 14);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x + 3, yy);
+}
+function draw() {
+  ctx.drawImage(img, 0, 0);
+  overlay.forEach(d => {
+    const [x0,y0,x1,y1] = d.bbox;
+    ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--detect").trim() || "#e89a3c";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x0,y0,x1-x0,y1-y0);
+    const sc = d.score != null ? Number(d.score) : (d.snr != null ? Number(d.snr)/20 : null);
+    if (sc != null) strokeLabel(sc > 1.5 ? `snr ${sc.toFixed(0)}` : sc.toFixed(2), x0, y0, "#e89a3c");
+  });
+  hits.filter(h => h.file === viewFile).forEach(d => {
+    const [x0,y0,x1,y1] = d.bbox;
+    ctx.strokeStyle = "#5ad67d";
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(x0,y0,x1-x0,y1-y0);
+    strokeLabel((d.similarity||0).toFixed(2), x0, y0, "#5ad67d");
+  });
+  if (promptBox && viewFile === promptFile) {
+    const [x0,y0,x1,y1] = promptBox;
+    ctx.strokeStyle = "#4da3ff";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x0,y0,x1-x0,y1-y0);
+    strokeLabel("查询", x0, y0, "#4da3ff");
+  }
+}
+function renderCrops(list) {
+  const box = document.getElementById("crops");
+  document.getElementById("nHits").textContent = list.length ? String(list.length) : "—";
+  updateCropColumns();
+  if (!list.length) {
+    box.innerHTML = `<div class="empty">检索结果将显示在此。</div>`;
+    return;
+  }
+  box.innerHTML = list.map((d,i) => {
+    const base = d.crop_url || (d.crop ? ("/api/crop/" + encodeURIComponent(d.crop)) : "");
+    const src = base ? (base + (base.includes("?") ? "&" : "?") + "v=raw1") : "";
+    return `
+    <div class="crop-card ${i===activeCrop?"active":""}" data-i="${i}" title="${d.field_id}">
+      <img class="thumb" src="${src}" alt="${d.field_id}" loading="eager"
+           onerror="this.style.background='#3a1520'; this.alt='图加载失败';" />
+      <div class="cap">
+        <b>${d.field_id}</b>
+        <span class="sim">sim ${(d.similarity||0).toFixed(3)}</span><br/>
+        ${d.ra!=null ? `RA ${Number(d.ra).toFixed(3)}  Dec ${Number(d.dec).toFixed(3)}` : ""}
+      </div>
+    </div>`;
+  }).join("");
+  [...box.querySelectorAll(".crop-card")].forEach(el => el.onclick = async () => {
+    const i = Number(el.dataset.i);
+    const d = list[i];
+    activeCrop = i;
+    overlay = [];
+    await selectField(d.file, {keepHits:true, asPromptHome:false});
+    renderCrops(list);
+    renderGallery(hitFields);
+  });
+  updateCropColumns();
+}
+function renderGallery(fields) {
+  const g = document.getElementById("gallery");
+  const matched = (fields || []).filter(f => (f.count||0) > 0);
+  if (!matched.length) { g.classList.remove("show"); g.innerHTML = ""; return; }
+  g.classList.add("show");
+  g.innerHTML = matched.map(f => `
+    <div class="hit-chip ${f.file===viewFile?"active":""}" data-file="${f.file}">
+      <img src="/api/preview?file=${encodeURIComponent(f.file)}" loading="lazy" />
+      <div class="cap"><b>${f.id}</b> · ${f.count}</div>
+    </div>`).join("");
+  [...g.querySelectorAll(".hit-chip")].forEach(el => el.onclick = async () => {
+    overlay = [];
+    await selectField(el.dataset.file, {keepHits:true, asPromptHome:false});
+    renderGallery(hitFields);
+    renderCrops(hits);
+  });
+}
+document.getElementById("q").oninput = e => refreshFieldSelect(e.target.value);
+document.getElementById("field").onchange = e => selectField(e.target.value);
+document.getElementById("search").onclick = async () => {
+  if (!promptBox) { setStatus("请先画框，或检测后点选目标。", "err"); return; }
+  const [x0,y0,x1,y1] = promptBox;
+  if ((x1-x0)<4 || (y1-y0)<4) { setStatus("查询框过小。", "err"); return; }
+  setStatus("检索中…");
+  document.getElementById("search").disabled = true;
+  try {
+    const rsp = await fetch("/api/search", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({box: promptBox, threshold: Number(thr.value), file: promptFile})
+    });
+    const data = await rsp.json();
+    if (!rsp.ok) throw new Error(data.error || "search failed");
+    hits = data.hits || [];
+    hitFields = (data.fields || []).filter(f => (f.count||0) > 0);
+    activeCrop = -1;
+    document.getElementById("nIndex").textContent = String(data.index_size || "—");
+    renderCrops(hits);
+    renderGallery(hitFields);
+    draw();
+    setStatus(`命中 ${hits.length}，覆盖 ${hitFields.length} 个天区。`, "ok");
+  } catch (err) { setStatus("失败: " + err.message, "err"); }
+  finally { document.getElementById("search").disabled = false; }
+};
+document.getElementById("labels").onclick = async () => {
+  const file = document.getElementById("field").value;
+  setStatus("加载伪标签…");
+  const rsp = await fetch("/api/labels?file=" + encodeURIComponent(file));
+  const data = await rsp.json();
+  overlay = data.detections || [];
+  draw(); updateViewChrome();
+  setStatus(`伪标签 ${overlay.length} 个。可点选作为查询。`, "ok");
+};
+document.getElementById("detr").onclick = async () => {
+  setStatus("DETR 检测中…");
+  document.getElementById("detr").disabled = true;
+  try {
+    const rsp = await fetch("/api/detr", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({
+        file: document.getElementById("field").value,
+        score_threshold: Number(scoreThr.value),
+        nms_iou: Number(nmsIou.value),
+      })});
+    const data = await rsp.json();
+    if (!rsp.ok) { setStatus(data.error || "检测不可用", "err"); return; }
+    overlay = data.detections || [];
+    draw(); updateViewChrome();
+    const thrUsed = Number(data.score_threshold != null ? data.score_threshold : scoreThr.value).toFixed(2);
+    setStatus(`检出 ${overlay.length}（score ≥ ${thrUsed}）。可点选作为查询。`, "ok");
+  } finally { document.getElementById("detr").disabled = false; }
+};
+document.getElementById("clear").onclick = () => {
+  overlay = []; hits = []; hitFields = []; promptBox = null; activeCrop = -1;
+  renderCrops([]); renderGallery([]); draw(); updateViewChrome();
+  setStatus("已清除。");
+};
+loadFields().then(() => {
+  promptFile = document.getElementById("field").value;
+  viewFile = promptFile;
+  return selectField(promptFile);
+});
+</script>
+</body>
+</html>

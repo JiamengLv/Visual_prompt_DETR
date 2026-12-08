@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>标注 · 源检测与视觉检索</title>
+  <style>
+    :root {
+      --bg: #0c1118; --panel: #141b24; --panel2: #1a2330; --line: #2a3648;
+      --text: #e8eef6; --muted: #8b9bb0; --accent: #3ecf8e;
+      --prompt: #4da3ff; --detect: #e89a3c; --danger: #e35d6a; --sel: #ff5c7a;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+      font-family: "IBM Plex Sans", "Noto Sans SC", "Segoe UI", sans-serif; }
+    .layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: 100%; }
+    aside { background: var(--panel); border-right: 1px solid var(--line); padding: 16px; overflow: auto; }
+    h1 { font-size: 16px; margin: 0 0 12px; font-weight: 650; }
+    .nav { display: flex; gap: 14px; margin-bottom: 16px; }
+    .nav a { color: var(--muted); font-size: 12px; text-decoration: none; }
+    .nav a:hover, .nav a.active { color: var(--accent); }
+    .sec { margin: 14px 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+    .row { margin: 8px 0; }
+    label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 5px; }
+    select, input[type=text], input[type=number], input[type=range] { width: 100%; }
+    select, input[type=text], input[type=number] {
+      border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px;
+      background: var(--panel2); color: var(--text); font-size: 13px;
+    }
+    .btns { display: grid; gap: 8px; margin-top: 8px; }
+    button {
+      width: 100%; border: 0; border-radius: 6px; padding: 10px 12px;
+      background: var(--accent); color: #062015; font-weight: 650; cursor: pointer; font-size: 13px;
+    }
+    button.secondary { background: var(--panel2); color: var(--text); border: 1px solid var(--line); }
+    button.danger { background: #3a1a22; color: #ffb4c0; border: 1px solid #5a2a32; }
+    button:disabled { opacity: .45; cursor: wait; }
+    .status {
+      margin-top: 10px; padding: 10px; border-radius: 6px; background: var(--panel2);
+      border: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.45; min-height: 42px;
+      white-space: pre-wrap;
+    }
+    .status.ok { color: var(--accent); }
+    .status.err { color: var(--danger); }
+    .toggle { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; margin-top: 8px; }
+    .toggle input { width: auto; }
+    main { overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+    .toolbar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 13px; }
+    .toolbar b { color: var(--text); }
+    .stage-wrap {
+      display: flex; justify-content: center; background: #05070b; border: 1px solid var(--line);
+      border-radius: 8px; padding: 10px; min-height: 360px;
+    }
+    canvas { max-width: 100%; max-height: calc(100vh - 160px); cursor: crosshair; background: #000; }
+    .hint { color: var(--muted); font-size: 12px; }
+    .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+    .meta .cell { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+    .meta .k { color: var(--muted); font-size: 11px; }
+    .meta .v { color: var(--text); font-size: 15px; font-weight: 650; margin-top: 2px; }
+  </style>
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <nav class="nav">
+      <a href="/">总览</a>
+      <a href="/search">检索</a>
+      <a href="/upload">上传</a>
+      <a class="active" href="/annotate">标注</a>
+    </nav>
+    <h1>标注与微调</h1>
+
+    <div class="sec">天区</div>
+    <div class="row"><input id="q" type="text" placeholder="搜索天区 ID" /></div>
+    <div class="row"><select id="field" size="10"></select></div>
+
+    <div class="sec">编辑</div>
+    <div class="btns" style="grid-template-columns:1fr 1fr">
+      <button id="prev" class="secondary">上一张</button>
+      <button id="next" class="secondary">下一张</button>
+    </div>
+    <div class="sec">检测</div>
+    <div class="row">
+      <label>分数阈值 <b id="scoreThrv" style="color:var(--text)">0.50</b></label>
+      <input id="scoreThr" type="range" min="0.05" max="0.95" step="0.01" value="0.50" />
+    </div>
+    <div class="row">
+      <label>NMS IoU <b id="nmsIouv" style="color:var(--text)">0.50</b></label>
+      <input id="nmsIou" type="range" min="0.10" max="0.90" step="0.01" value="0.50" />
+    </div>
+    <div class="btns">
+      <button id="loadLabels" class="secondary">加载标签</button>
+      <button id="loadDetr" class="secondary">加载 DETR 结果</button>
+      <button id="delSel" class="danger">删除选中框</button>
+      <button id="save">保存</button>
+    </div>
+    <label class="toggle"><input id="autoNext" type="checkbox" checked /> 保存后打开下一张</label>
+    <p class="hint">拖拽添加框，单击选中，Delete 删除。S 保存，N / P 翻页。</p>
+
+    <div class="sec">训练</div>
+    <div class="row">
+      <label>微调 epochs</label>
+      <input id="epochs" type="number" min="1" max="100" value="10" />
+    </div>
+    <label class="toggle"><input id="resume" type="checkbox" checked /> 从现有权重继续训练</label>
+    <label class="toggle"><input id="reindexAfterFt" type="checkbox" checked /> 训练结束后重建检索索引</label>
+    <div class="btns">
+      <button id="rebuild" class="secondary">重建 COCO</button>
+      <button id="finetune">微调 DETR</button>
+    </div>
+
+    <div class="sec">索引</div>
+    <div class="btns" style="grid-template-columns:1fr 1fr">
+      <button id="reindexLabels" class="secondary">由标签建索引</button>
+      <button id="reindexDetr" class="secondary">由 DETR 建索引</button>
+    </div>
+    <label class="toggle"><input id="autoReindexSave" type="checkbox" /> 保存后按标签重建索引</label>
+
+    <div id="status" class="status">选择天区后即可编辑标签。</div>
+    <div class="meta">
+      <div class="cell"><div class="k">框数</div><div class="v" id="nBoxes">0</div></div>
+      <div class="cell"><div class="k">未保存</div><div class="v" id="dirty">否</div></div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="toolbar">
+      <div>当前：<b id="viewName">—</b></div>
+      <div id="modeHint">拖拽画框 · 单击选中</div>
+    </div>
+    <div class="stage-wrap"><canvas id="cv"></canvas></div>
+  </main>
+</div>
+<script>
+let allFields = [], boxes = [], selected = -1, dirty = false;
+let img = new Image(), viewFile = "", viewId = "";
+let drag = null, moved = false;
+const cv = document.getElementById("cv");
+const ctx = cv.getContext("2d");
+const scoreThr = document.getElementById("scoreThr");
+const nmsIou = document.getElementById("nmsIou");
+function syncRangeLabel(input, labelId) {
+  document.getElementById(labelId).textContent = Number(input.value).toFixed(2);
+}
+function persistDetrParams() {
+  try {
+    localStorage.setItem("new_detr_score_thr", scoreThr.value);
+    localStorage.setItem("new_detr_nms_iou", nmsIou.value);
+  } catch (_) {}
+}
+scoreThr.oninput = () => { syncRangeLabel(scoreThr, "scoreThrv"); persistDetrParams(); };
+nmsIou.oninput = () => { syncRangeLabel(nmsIou, "nmsIouv"); persistDetrParams(); };
+(function initDetrSliders() {
+  const savedScore = localStorage.getItem("new_detr_score_thr");
+  const savedNms = localStorage.getItem("new_detr_nms_iou");
+  if (savedScore != null) scoreThr.value = savedScore;
+  if (savedNms != null) nmsIou.value = savedNms;
+  syncRangeLabel(scoreThr, "scoreThrv");
+  syncRangeLabel(nmsIou, "nmsIouv");
+  fetch("/api/status").then(r => r.json()).then(s => {
+    if (savedScore == null && s.score_threshold != null) {
+      scoreThr.value = Number(s.score_threshold).toFixed(2);
+      syncRangeLabel(scoreThr, "scoreThrv");
+    }
+    if (savedNms == null && s.nms_iou != null) {
+      nmsIou.value = Number(s.nms_iou).toFixed(2);
+      syncRangeLabel(nmsIou, "nmsIouv");
+    }
+  }).catch(() => {});
+})();
+
+function setStatus(t, kind="") {
+  const el = document.getElementById("status");
+  el.textContent = t;
+  el.className = "status" + (kind ? " " + kind : "");
+}
+function setDirty(v) {
+  dirty = v;
+  document.getElementById("dirty").textContent = v ? "是" : "否";
+  document.getElementById("nBoxes").textContent = String(boxes.length);
+}
+function fieldLabel(f) {
+  const note = f.note || f.field || "";
+  return note ? `${f.id} · ${note}` : f.id;
+}
+function refreshFieldSelect(filter="") {
+  const q = filter.trim().toLowerCase();
+  const sel = document.getElementById("field");
+  const cur = sel.value;
+  const list = !q ? allFields : allFields.filter(f =>
+    (f.id||"").toLowerCase().includes(q) || (f.note||"").toLowerCase().includes(q));
+  sel.innerHTML = list.map(f => `<option value="${f.file}">${fieldLabel(f)}</option>`).join("");
+  if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
+  else if (list.length) sel.value = list[0].file;
+}
+async function loadFields() {
+  const data = await (await fetch("/api/fields")).json();
+  allFields = data.fields || [];
+  refreshFieldSelect();
+  if (data.current_file) document.getElementById("field").value = data.current_file;
+}
+function visibleFiles() {
+  return [...document.getElementById("field").options].map(o => o.value);
+}
+function currentIndex() {
+  return visibleFiles().indexOf(viewFile);
+}
+async function selectField(file, {force=false} = {}) {
+  if (!file) return;
+  if (!force && dirty && !confirm("当前天区有未保存修改，切换将丢弃。继续？")) {
+    document.getElementById("field").value = viewFile;
+    return;
+  }
+  await fetch("/api/select", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({file})});
+  const f = allFields.find(x => x.file === file);
+  viewFile = file; viewId = f ? f.id : "";
+  document.getElementById("field").value = file;
+  const idx = currentIndex();
+  const total = visibleFiles().length;
+  document.getElementById("viewName").textContent = `${viewId || file}  (${idx+1}/${total})`;
+  boxes = []; selected = -1; setDirty(false);
+  await loadImage("/api/image?file=" + encodeURIComponent(file));
+  await loadLabels();
+}
+async function goDelta(delta) {
+  const files = visibleFiles();
+  if (!files.length) return;
+  let i = currentIndex();
+  if (i < 0) i = 0;
+  const j = i + delta;
+  if (j < 0) { setStatus("已经是第一张。"); return; }
+  if (j >= files.length) { setStatus("已经是最后一张。", "ok"); return; }
+  await selectField(files[j]);
+}
+async function loadImage(url) {
+  await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url + (url.includes("?")?"&":"?") + "t=" + Date.now(); });
+  cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+  draw();
+}
+async function loadLabels() {
+  const rsp = await fetch("/api/labels?file=" + encodeURIComponent(viewFile));
+  const data = await rsp.json();
+  boxes = (data.detections || []).map(d => ({
+    bbox: d.bbox.map(Number),
+    label: d.label || "source",
+    origin: d.origin || "label",
+    score: d.score, snr: d.snr, peak: d.peak, area: d.area,
+    eccentricity: d.eccentricity, ra: d.ra, dec: d.dec, cx: d.cx, cy: d.cy,
+  }));
+  selected = -1; setDirty(false); draw();
+  setStatus(`已加载 ${boxes.length} 个标签框。`, "ok");
+}
+function canvasPos(ev) {
+  const r = cv.getBoundingClientRect();
+  return [(ev.clientX - r.left) * (cv.width / r.width), (ev.clientY - r.top) * (cv.height / r.height)];
+}
+function hitTest(x, y) {
+  let best = -1, bestA = Infinity;
+  boxes.forEach((d, i) => {
+    const [x0,y0,x1,y1] = d.bbox;
+    if (x>=x0 && x<=x1 && y>=y0 && y<=y1) {
+      const a = (x1-x0)*(y1-y0);
+      if (a < bestA) { bestA = a; best = i; }
+    }
+  });
+  return best;
+}
+function draw() {
+  ctx.drawImage(img, 0, 0);
+  boxes.forEach((d, i) => {
+    const [x0,y0,x1,y1] = d.bbox;
+    const sel = i === selected;
+    ctx.strokeStyle = sel ? "#ff5c7a" : "#e89a3c";
+    ctx.lineWidth = sel ? 3 : 1.5;
+    ctx.strokeRect(x0, y0, x1-x0, y1-y0);
+  });
+  if (drag && drag.box) {
+    const [x0,y0,x1,y1] = drag.box;
+    ctx.strokeStyle = "#4da3ff"; ctx.lineWidth = 2;
+    ctx.strokeRect(x0, y0, x1-x0, y1-y0);
+  }
+}
+cv.onmousedown = ev => {
+  const [x,y] = canvasPos(ev);
+  const i = hitTest(x, y);
+  if (i >= 0 && !ev.shiftKey) {
+    selected = i; drag = null; moved = false; draw();
+    return;
+  }
+  selected = -1;
+  drag = {x, y, box: [x,y,x,y]}; moved = false; draw();
+};
+cv.onmousemove = ev => {
+  if (!drag) return;
+  const [x,y] = canvasPos(ev);
+  if (Math.hypot(x-drag.x, y-drag.y) > 3) moved = true;
+  drag.box = [Math.min(drag.x,x), Math.min(drag.y,y), Math.max(drag.x,x), Math.max(drag.y,y)];
+  draw();
+};
+window.onmouseup = () => {
+  if (drag && drag.box && moved) {
+    const [x0,y0,x1,y1] = drag.box;
+    if ((x1-x0) >= 4 && (y1-y0) >= 4) {
+      boxes.push({
+        bbox: [x0,y0,x1,y1], label: "source", origin: "manual",
+        score: 1.0, snr: 20, peak: 100, area: (x1-x0)*(y1-y0), eccentricity: 0,
+        cx: (x0+x1)/2, cy: (y0+y1)/2, ra: null, dec: null,
+      });
+      selected = boxes.length - 1;
+      setDirty(true);
+      setStatus(`新增框，当前共 ${boxes.length} 个。未保存。`);
+    }
+  }
+  drag = null; draw();
+};
+function deleteSelected() {
+  if (selected < 0) { setStatus("先点选一个框。", "err"); return; }
+  boxes.splice(selected, 1);
+  selected = -1; setDirty(true); draw();
+  setStatus(`已删除，剩余 ${boxes.length} 个。未保存。`);
+}
+document.getElementById("delSel").onclick = deleteSelected;
+document.getElementById("prev").onclick = () => goDelta(-1);
+document.getElementById("next").onclick = () => goDelta(1);
+window.onkeydown = ev => {
+  if (["INPUT","TEXTAREA"].includes((ev.target||{}).tagName)) return;
+  if (ev.key === "Delete" || ev.key === "Backspace") {
+    if ((ev.target||{}).tagName === "SELECT") return;
+    ev.preventDefault(); deleteSelected();
+  } else if (ev.key === "n" || ev.key === "N") {
+    ev.preventDefault(); goDelta(1);
+  } else if (ev.key === "p" || ev.key === "P") {
+    ev.preventDefault(); goDelta(-1);
+  } else if (ev.key === "s" || ev.key === "S") {
+    ev.preventDefault(); document.getElementById("save").click();
+  }
+};
+document.getElementById("q").oninput = e => refreshFieldSelect(e.target.value);
+document.getElementById("field").onchange = e => selectField(e.target.value);
+document.getElementById("loadLabels").onclick = loadLabels;
+document.getElementById("loadDetr").onclick = async () => {
+  setStatus("DETR 检测中…");
+  const rsp = await fetch("/api/detr", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({
+    file: viewFile,
+    score_threshold: Number(scoreThr.value),
+    nms_iou: Number(nmsIou.value),
+  })});
+  const data = await rsp.json();
+  if (!rsp.ok) { setStatus(data.error || "DETR 失败", "err"); return; }
+  boxes = (data.detections || []).map(d => ({
+    bbox: d.bbox.map(Number), label: d.label || "source", origin: "detr",
+    score: d.score, snr: d.snr, peak: d.peak, area: d.area, eccentricity: d.eccentricity,
+    cx: d.cx, cy: d.cy, ra: d.ra, dec: d.dec,
+  }));
+  selected = -1; setDirty(true); draw();
+  const thrUsed = Number(data.score_threshold != null ? data.score_threshold : scoreThr.value).toFixed(2);
+  setStatus(`已载入 DETR ${boxes.length} 框（score≥${thrUsed}，未保存，可再改后保存）。`, "ok");
+};
+document.getElementById("save").onclick = async () => {
+  setStatus("保存中…");
+  const autoReindex = document.getElementById("autoReindexSave").checked;
+  const rsp = await fetch("/api/annotate/save", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({
+      file: viewFile,
+      detections: boxes,
+      auto_reindex: autoReindex,
+      reindex_from_detr: false,
+    })
+  });
+  const data = await rsp.json();
+  if (!rsp.ok) { setStatus(data.error || "保存失败", "err"); return; }
+  setDirty(false);
+  if (data.reindex_started) {
+    setStatus(`已保存 ${data.n} 个框，后台重建索引（标签）…`, "ok");
+    pollReindex();
+  }
+  const auto = document.getElementById("autoNext").checked;
+  if (auto) {
+    const files = visibleFiles();
+    const i = currentIndex();
+    if (i >= 0 && i + 1 < files.length) {
+      if (!data.reindex_started) setStatus(`已保存 ${data.n} 个框，跳转下一张…`, "ok");
+      await selectField(files[i + 1], {force: true});
+      return;
+    }
+    if (!data.reindex_started) setStatus(`已保存 ${data.n} 个框。已是最后一张。`, "ok");
+    return;
+  }
+  if (!data.reindex_started) setStatus(`已保存 ${data.n} 个框 → ${data.path}`, "ok");
+};
+async function startReindex(fromDetr) {
+  const id = fromDetr ? "reindexDetr" : "reindexLabels";
+  setStatus(fromDetr ? "提交 DETR 重建索引…" : "提交标签重建索引…");
+  document.getElementById(id).disabled = true;
+  try {
+    const rsp = await fetch("/api/annotate/rebuild_index", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({from_detr: fromDetr})
+    });
+    const data = await rsp.json();
+    if (!rsp.ok) throw new Error(data.error || "reindex failed");
+    setStatus(fromDetr ? "DETR 重建索引已在后台启动…" : "标签重建索引已在后台启动…");
+    pollReindex();
+  } catch (e) {
+    setStatus("失败: " + e.message, "err");
+    document.getElementById(id).disabled = false;
+  }
+}
+document.getElementById("reindexLabels").onclick = () => startReindex(false);
+document.getElementById("reindexDetr").onclick = () => startReindex(true);
+async function pollReindex() {
+  const rsp = await fetch("/api/annotate/reindex_status");
+  const data = await rsp.json();
+  const lines = (data.log || []).slice(-6).join("\n");
+  if (data.running) {
+    setStatus(`重建索引中（${data.from_detr ? "DETR" : "标签"}）…\n${lines}`);
+    setTimeout(pollReindex, 3000);
+    return;
+  }
+  document.getElementById("reindexLabels").disabled = false;
+  document.getElementById("reindexDetr").disabled = false;
+  if (data.error) setStatus(`索引重建失败: ${data.error}\n${lines}`, "err");
+  else if (data.result) {
+    setStatus(`索引已更新：n=${data.result.n} dim=${data.result.dim}（${data.from_detr ? "DETR" : "标签"}）\n${lines}`, "ok");
+  }
+}
+document.getElementById("rebuild").onclick = async () => {
+  if (dirty && !confirm("有未保存修改。仍要重建 COCO？")) return;
+  setStatus("重建 COCO 中（读取全部 labels）…");
+  document.getElementById("rebuild").disabled = true;
+  try {
+    const rsp = await fetch("/api/annotate/rebuild_coco", {method:"POST"});
+    const data = await rsp.json();
+    if (!rsp.ok) throw new Error(data.error || "rebuild failed");
+    setStatus(`COCO 已重建：tiles=${data.n_tiles}  boxes=${data.n_tile_boxes}  sources=${data.n_sources}`, "ok");
+  } catch (e) { setStatus("失败: " + e.message, "err"); }
+  finally { document.getElementById("rebuild").disabled = false; }
+};
+document.getElementById("finetune").onclick = async () => {
+  if (dirty && !confirm("有未保存修改。仍开始微调？")) return;
+  const epochs = Number(document.getElementById("epochs").value) || 10;
+  const resume = document.getElementById("resume").checked;
+  const reindexAfter = document.getElementById("reindexAfterFt").checked;
+  document.getElementById("finetune").disabled = true;
+  setStatus(`提交微调 epochs=${epochs} resume=${resume} reindex=${reindexAfter} …`);
+  try {
+    const rsp = await fetch("/api/annotate/finetune", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({epochs, resume, reindex_after: reindexAfter, reindex_from_detr: true})
+    });
+    const data = await rsp.json();
+    if (!rsp.ok) throw new Error(data.error || "finetune failed");
+    setStatus("微调已在后台启动，轮询状态…");
+    pollFinetune();
+  } catch (e) {
+    setStatus("失败: " + e.message, "err");
+    document.getElementById("finetune").disabled = false;
+  }
+};
+async function pollFinetune() {
+  const rsp = await fetch("/api/annotate/finetune_status");
+  const data = await rsp.json();
+  const lines = (data.log || []).slice(-8).join("\n");
+  if (data.running) {
+    setStatus(`微调进行中…\n${lines}`);
+    setTimeout(pollFinetune, 3000);
+    return;
+  }
+  document.getElementById("finetune").disabled = false;
+  if (data.error) setStatus(`微调失败: ${data.error}\n${lines}`, "err");
+  else {
+    const ri = data.result && data.result.reindex;
+    const extra = ri ? `\n索引 n=${ri.n} (${ri.from_detr ? "DETR" : "labels"})` : "";
+    setStatus(`微调完成。best_loss=${data.result && data.result.best_loss}\ncheckpoint=${data.result && data.result.checkpoint}${extra}\n${lines}`, "ok");
+  }
+}
+loadFields().then(() => {
+  const file = document.getElementById("field").value;
+  return selectField(file);
+});
+</script>
+</body>
+</html>

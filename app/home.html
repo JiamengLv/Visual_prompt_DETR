@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>总览 · 源检测与视觉检索</title>
+  <style>
+    :root {
+      --bg0: #071018;
+      --bg1: #0d1824;
+      --panel: rgba(16, 28, 40, 0.92);
+      --line: #2a4058;
+      --text: #e9f1fa;
+      --muted: #8fa3b8;
+      --accent: #3ecf8e;
+      --blue: #4da3ff;
+      --amber: #e8a84a;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; min-height: 100%;
+      color: var(--text);
+      font-family: "IBM Plex Sans", "Noto Sans SC", "Segoe UI", sans-serif;
+      background:
+        radial-gradient(1200px 600px at 15% -10%, rgba(77,163,255,.16), transparent 55%),
+        linear-gradient(165deg, var(--bg0), var(--bg1) 55%, #0a141d);
+    }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 56px 24px 64px; }
+    h1 { font-size: 28px; font-weight: 650; letter-spacing: -0.02em; margin: 0 0 8px; }
+    .lead { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 0 0 32px; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 28px; }
+    .stat {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px;
+    }
+    .stat .k { color: var(--muted); font-size: 11px; letter-spacing: .06em; }
+    .stat .v { font-size: 20px; font-weight: 650; margin-top: 6px; }
+    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    a.card {
+      display: block; text-decoration: none; color: inherit;
+      background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+      padding: 20px; transition: border-color .15s, transform .15s;
+    }
+    a.card:hover { border-color: var(--accent); transform: translateY(-1px); }
+    a.card h2 { margin: 0 0 8px; font-size: 17px; font-weight: 650; }
+    a.card p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .foot { margin-top: 28px; color: var(--muted); font-size: 12px; }
+    .foot code { color: #c5d6e8; }
+    @media (max-width: 720px) {
+      .stats, .cards { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>源检测与视觉检索</h1>
+    <p class="lead">伪标签检测、DETR 微调与 DINOv2 跨天区相似源检索。</p>
+
+    <div class="stats">
+      <div class="stat"><div class="k">天区</div><div class="v" id="nFields">—</div></div>
+      <div class="stat"><div class="k">检测模型</div><div class="v" id="detrOk">—</div></div>
+      <div class="stat"><div class="k">特征索引</div><div class="v" id="indexOk">—</div></div>
+    </div>
+
+    <div class="cards">
+      <a class="card" href="/search">
+        <h2>检索</h2>
+        <p>在天区图上画框或点选目标，跨库检索相似源。</p>
+      </a>
+      <a class="card" href="/upload">
+        <h2>上传</h2>
+        <p>以上传图像作为查询，检索索引中的相似源。</p>
+      </a>
+      <a class="card" href="/annotate">
+        <h2>标注</h2>
+        <p>校对检测框、重建训练集，并微调检测模型。</p>
+      </a>
+    </div>
+
+    <p class="foot">配置 <code id="cfgPath">—</code></p>
+  </div>
+<script>
+async function load() {
+  try {
+    const s = await (await fetch("/api/status")).json();
+    document.getElementById("nFields").textContent = s.n_fields ?? "—";
+    document.getElementById("detrOk").textContent = s.detr_exists ? "已加载" : "未就绪";
+    document.getElementById("detrOk").style.color = s.detr_exists ? "var(--accent)" : "var(--amber)";
+    document.getElementById("indexOk").textContent = s.index_exists ? "已加载" : "未就绪";
+    document.getElementById("indexOk").style.color = s.index_exists ? "var(--accent)" : "var(--amber)";
+    document.getElementById("cfgPath").textContent = s.config || "—";
+  } catch (e) {
+    document.getElementById("nFields").textContent = "?";
+  }
+}
+load();
+</script>
+</body>
+</html>
